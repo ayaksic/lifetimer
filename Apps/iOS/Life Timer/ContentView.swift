@@ -12,6 +12,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @StateObject private var screenTimeOverlay = ScreenTimeOverlay()
     @StateObject private var sleepOverlay = HealthKitSleepOverlay()
@@ -22,6 +23,7 @@ struct ContentView: View {
     @State private var screenTimeReferenceDate = Date()
     @State private var showingLifetimeEditor = false
     @State private var showingDiagnostics = false
+    @State private var showingControls = false
     @State private var liveActivityIsRunning = false
     @State private var liveActivityIsAvailable = false
     private let soundPlayer = LifeTimerSoundPlayer()
@@ -88,9 +90,10 @@ struct ContentView: View {
                 .fill(Color.black.opacity(0.001))
                 .contentShape(Rectangle())
                 .gesture(swipeGesture)
-                .onTapGesture(count: 2) {
-                    handleDoubleTap()
-                }
+                .gesture(
+                    TapGesture(count: 2).onEnded { handleDoubleTap() }
+                        .exclusively(before: TapGesture().onEnded { showingControls.toggle() })
+                )
                 .onLongPressGesture(minimumDuration: 0.68) {
                     handleLongPress()
                 }
@@ -99,54 +102,10 @@ struct ContentView: View {
         }
         .ignoresSafeArea()
         .persistentSystemOverlays(.hidden)
-        .overlay(alignment: .topLeading) {
-            Button {
-                diagnostics = LifeTimerSettingsRepository.shared.diagnostics()
-                showingDiagnostics = true
-            } label: {
-                Image(systemName: diagnostics.isPending ? "icloud.and.arrow.up" : "info.circle")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.lifeInk.opacity(0.58))
-                    .frame(width: 34, height: 34)
-                    .background(Color.lifeRemaining.opacity(0.72), in: Circle())
+        .overlay(alignment: .top) {
+            if showingControls || voiceOverEnabled {
+                timerControls
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 12)
-            .padding(.top, 8)
-            .accessibilityLabel("Life Timer diagnostics")
-        }
-        .overlay(alignment: .topTrailing) {
-            HStack(spacing: 6) {
-                OverlayQuickToggle(
-                    title: "Sleep",
-                    systemImage: "bed.double.fill",
-                    color: .lifeAsleep,
-                    isOn: sleepOverlay.isEnabled,
-                    isAvailable: sleepOverlay.isAvailable
-                ) {
-                    Task {
-                        await sleepOverlay.setEnabled(!sleepOverlay.isEnabled)
-                    }
-                }
-
-                OverlayQuickToggle(
-                    title: "Screen",
-                    systemImage: "iphone",
-                    color: .lifePhone,
-                    isOn: screenTimeOverlay.isEnabled,
-                    isAvailable: screenTimeOverlay.status != .requesting
-                ) {
-                    let enabled = !screenTimeOverlay.isEnabled
-                    if enabled {
-                        LifeTimerScreenTimePresentationStore.save(pages[pageIndex])
-                    }
-                    Task {
-                        await screenTimeOverlay.setEnabled(enabled)
-                    }
-                }
-            }
-            .padding(.trailing, 12)
-            .padding(.top, 8)
         }
         .safeAreaInset(edge: .bottom) {
             if pages[pageIndex].period == .hour && pages[pageIndex].style == .flow {
@@ -243,6 +202,55 @@ struct ContentView: View {
                 applyLiveActivityStatus(status)
             }
         }
+    }
+
+    private var timerControls: some View {
+        HStack(spacing: 6) {
+            Button {
+                diagnostics = LifeTimerSettingsRepository.shared.diagnostics()
+                showingDiagnostics = true
+            } label: {
+                Image(systemName: diagnostics.isPending ? "icloud.and.arrow.up" : "info.circle")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.lifeInk.opacity(0.58))
+                    .frame(width: 34, height: 34)
+                    .background(Color.lifeRemaining.opacity(0.72), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Life Timer diagnostics")
+
+            Spacer()
+
+            OverlayQuickToggle(
+                title: "Sleep",
+                systemImage: "bed.double.fill",
+                color: .lifeAsleep,
+                isOn: sleepOverlay.isEnabled,
+                isAvailable: sleepOverlay.isAvailable
+            ) {
+                Task {
+                    await sleepOverlay.setEnabled(!sleepOverlay.isEnabled)
+                }
+            }
+
+            OverlayQuickToggle(
+                title: "Screen",
+                systemImage: "iphone",
+                color: .lifePhone,
+                isOn: screenTimeOverlay.isEnabled,
+                isAvailable: screenTimeOverlay.status != .requesting
+            ) {
+                let enabled = !screenTimeOverlay.isEnabled
+                if enabled {
+                    LifeTimerScreenTimePresentationStore.save(pages[pageIndex])
+                }
+                Task {
+                    await screenTimeOverlay.setEnabled(enabled)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
     }
 
     private var swipeGesture: some Gesture {
